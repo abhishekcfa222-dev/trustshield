@@ -87,6 +87,24 @@ def assess(req: AssessRequest) -> dict:
     i_sig, matches, hashes = intel.lookup(analysis, ben)
     t.mark("features_intel")
 
+    # Layer 2 in-house check: risky Indian scam note to a brand-new payee even without evidence
+    import re as _re
+    _risky_note = _re.compile(
+        r"\b(e-?chala+n|traffic chala+n|chala+n|parivahan|traffic fine|court fine|lok adalat|"
+        r"digital arrest|cbi|cyber ?crime|narcotics|customs|police|warrant|fir|"
+        r"electricity|bijli|fastag|kyc|verification deposit|upi refund|cashback claim|rbi safe)\b",
+        _re.I,
+    )
+    if is_new and req.note and _risky_note.search(req.note):
+        m = _risky_note.search(req.note)
+        c_sig.append(fusion.Signal(
+            code="suspicious_payment_note",
+            component="content",
+            label="Risky payment note to a new payee",
+            text=f"Payment note mentions '{m.group(0)}' when paying a brand-new recipient.",
+            strength=0.72,
+            evidence_quote=req.note,
+        ))
     signals = fusion.attribute(b_sig + c_sig + i_sig)
     risk, comps = fusion.score(signals)
     decision, hard_rule = fusion.decide(risk, signals, profile.get("vulnerable", False))

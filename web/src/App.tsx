@@ -74,12 +74,6 @@ export default function App() {
         </nav>
         <span className="spacer" />
         <div className="topbar-meta row">
-          <span className="synthetic">SYNTHETIC DATA</span>
-          {health && (
-            <Badge tone={live ? "ok" : "warning"}>
-              {live ? `Gemini · ${health.config.fast_model}` : "Offline mock (no Gemini)"}
-            </Badge>
-          )}
           <div className="theme-seg" role="group" aria-label="Color theme">
             {(["system", "light", "dark"] as Theme[]).map((t) => (
               <button

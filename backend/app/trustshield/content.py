@@ -160,23 +160,29 @@ def content_signals(a: ScamAnalysis | None) -> list[Signal]:
 # ============================================================================ heuristic analyser
 _RULES: list[tuple[str, re.Pattern, float]] = [
     ("urgency", re.compile(r"\b(immediately|urgent(ly)?|today|within \d+ hours?|right now|abhi|turant|tonight|"
-                           r"reply fast|limited seats|closes)\b", re.I), 0.6),
+                           r"reply fast|limited seats|closes|abhi bhejo|aaj hi|jaldi)\b", re.I), 0.6),
     ("threat_or_fear", re.compile(r"\b(block(ed)?|suspend(ed)?|suspension|penalty|band ho|legal action|arrest|"
-                                  r"hacked|frozen|lose everything|returned to sender)\b", re.I), 0.7),
+                                  r"hacked|frozen|lose everything|returned to sender|kat jayegi|kat jaega|"
+                                  r"giraftar|warrant|seize|court case|fir registered|band ho jayega|khata band)\b", re.I), 0.7),
     ("authority_impersonation", re.compile(r"\b(kyc dept|security team|fraud department|officer|bank verify|"
-                                           r"kyc|govt-approved|customs|police)\b", re.I), 0.7),
+                                           r"kyc|govt-approved|customs|police|cbi|cyber ?crime|narcotics|"
+                                           r"parivahan|traffic police|court fine|income tax|gst notice|digital arrest|"
+                                           r"e-?chala+n|traffic chala+n|chala+n|lok adalat|fastag)\b", re.I), 0.75),
     ("fake_verification_otp", re.compile(r"\b(verify (now|immediately)|verification account|update kyc|kyc "
-                                         r"(turant )?update|reactivation)\b", re.I), 0.75),
+                                         r"(turant )?update|reactivation|scan qr to receive|enter pin to receive|"
+                                         r"upi refund|cashback claim|fine bharo|bharna padega)\b", re.I), 0.75),
     ("secrecy_request", re.compile(r"(do not|don'?t) (share this message|tell anyone)|keep (it|this) (secret|"
-                                   r"confidential)", re.I), 0.8),
+                                   r"confidential)|kisi ko mat bata", re.I), 0.8),
     ("too_good_to_be_true", re.compile(r"(guaranteed|\d+x returns|earn rs [\d,]+-?[\d,]* daily|\d+% commission|"
-                                       r"bonus)", re.I), 0.8),
-    ("safe_account_transfer", re.compile(r"(safe (protected )?account|move all (my|your) money)", re.I), 0.95),
-    ("remote_access_request", re.compile(r"(screen-?share app|anydesk|teamviewer|remote access|install .{0,20}app)",
-                                         re.I), 0.9),
+                                       r"bonus|double money|pakka profit)", re.I), 0.8),
+    ("safe_account_transfer", re.compile(r"(safe (protected )?account|move all (my|your) money|"
+                                         r"rbi safe account|verification deposit)", re.I), 0.95),
+    ("remote_access_request", re.compile(r"(screen-?share app|anydesk|teamviewer|remote access|quicksupport|"
+                                         r"rustdesk|install .{0,20}app)", re.I), 0.9),
     ("payment_redirect_change_of_details", re.compile(r"(new bank details|changed our (bank|account)|"
                                                       r"updated account details)", re.I), 0.8),
     ("emotional_pressure", re.compile(r"\b(emergency|hospital|accident|please help me)\b", re.I), 0.6),
+    ("utility_disconnection", re.compile(r"\b(electricity|bijli|power|gas) (bill|cut|connection|disconnect)", re.I), 0.75),
 ]
 _URL = re.compile(r"(?:https?://)?(?:[a-z0-9-]+\.)+(?:in|co|top|com|net|xyz|info|org)(?:/[^\s]*)?", re.I)
 _PHONE = re.compile(r"(?:\+91[ -]?)?\b[6-9]\d{4}[ -]?\d{5}\b")
