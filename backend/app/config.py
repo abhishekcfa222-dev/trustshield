@@ -58,6 +58,7 @@ class Settings:
 
         # Environment: development | staging | production
         self.app_env = (_env("APP_ENV") or _env("ENVIRONMENT") or "development").lower()
+        self.demo_public = _flag("DEMO_PUBLIC", False)
 
         # Static frontend (built web/dist) served by the API container
         self.static_dir = Path(_env("STATIC_DIR", str(Path(__file__).resolve().parents[2] / "web" / "dist")))
@@ -72,6 +73,12 @@ class Settings:
 
     def validate_production(self) -> None:
         if not self.is_production:
+            return
+        if self.demo_public:
+            if self.gemini_backend != "mock" or self.store_backend != "memory":
+                raise RuntimeError("DEMO_PUBLIC=true requires GEMINI_BACKEND=mock and STORE_BACKEND=memory")
+            if not self.hmac_salt or self.hmac_salt == "demo-consortium-salt-change-me":
+                raise RuntimeError("INDICATOR_HMAC_SALT must be set to a non-default secret in production")
             return
         if self.auth_mode != "firebase":
             raise RuntimeError(f"AUTH_MODE='{self.auth_mode}' is not allowed in production; must be 'firebase'")

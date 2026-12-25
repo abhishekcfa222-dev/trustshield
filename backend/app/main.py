@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import logging
 import os
+import time
+from collections import defaultdict
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
@@ -15,6 +17,10 @@ from .core.events import bus
 from .core.gemini import call_log
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+_RATE_LIMIT = 120
+_RATE_WINDOW = 60.0
+_hits: dict[str, list[float]] = defaultdict(list)
 
 
 @asynccontextmanager
@@ -30,6 +36,24 @@ app = FastAPI(title="TrustShield - Pre-payment Scam Protection", version="0.1.0"
 cors_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=cors_origins, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+                     or (request.client.host if request.client else "unknown"))
+        now = time.monotonic()
+        bucket = [t for t in _hits[client_ip] if now - t < _RATE_WINDOW]
+        if len(bucket) >= _RATE_LIMIT:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "rate limit exceeded; please retry shortly"},
+                headers={"Retry-After": "60"},
+            )
+        bucket.append(now)
+        _hits[client_ip] = bucket
+    return await call_next(request)
 
 from .trustshield.router import router as ts_router  # noqa: E402
 
