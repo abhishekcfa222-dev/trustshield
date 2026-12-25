@@ -1,0 +1,23 @@
+# AUDIT_LOG.md
+
+## 2026-12-25 — Phase 0 Independent Read-Only Audits
+Baseline commit: `67f6a0265bb5c9e3199265bcde2019ddccead737`
+
+### Critical Findings
+- `content.py:166,187`: `_SAFE_DOMAINS` substring match allows lookalike domain bypass (`trustbank.com.evil.top`).
+- `config.py:52`, `core/auth.py:24-25`, `.env.example:6`: `AUTH_MODE=none` default + untrusted `X-Demo-Role` header spoofing.
+- `router.py:17-179`, `main.py:40-47`: No RBAC on analyst/admin/destructive endpoints; `/api/system/*` unauthenticated.
+- `router.py:17-114`: Systemic IDOR / zero customer isolation.
+
+### High Findings
+- `content.py:181`: Leading prompt injection clears `clean` via `_INJECTION.split(text)[0]`.
+- `config.py:55`: Hardcoded default `INDICATOR_HMAC_SALT`.
+- `main.py:58-60`, `router.py:65`, `core/blobs.py:15-16`: Path traversal risks in SPA static serving and blob keys.
+- `router.py:59-63`: Upload validates client `Content-Type` only; reads full body before checking 8 MB limit.
+- `content.py:123-125`, `fusion.py:102`: Hard-hold signals suppressed below `0.5` by `confidence * LINK_FACTOR`.
+- `fusion.py:12-26,99-110`: Hand-tuned/uncalibrated weights and thresholds.
+- `evaluation.py:32-100`: Synthetic benchmark shares vocabulary & seeded IOCs with detector.
+- `DecisionModal.tsx:20-40`: Missing `try/catch`/loading/error UI; auto-confirm in `useEffect`.
+- `AnalystPage.tsx:33-43`, `IntelPage.tsx:17-25`, `InsightsPage.tsx:20-22`: Hardcoded `notes: ""`; no `.catch()` or `AbortController`.
+
+*(Additional Medium/Low findings documented in Phase 0 report.)*
