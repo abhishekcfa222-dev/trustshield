@@ -59,6 +59,15 @@ class MemoryStore:
             for c in colls:
                 self._data.pop(c, None)
 
+    def transactional_update(self, coll: str, doc_id: str, fn):
+        with self._lock:
+            current = self._data.get(coll, {}).get(doc_id)
+            snap = copy.deepcopy(current) if current is not None else None
+            updates, result = fn(snap)
+            if updates is not None and current is not None:
+                current.update(copy.deepcopy(updates))
+            return result
+
 
 class FirestoreStore:
     def __init__(self) -> None:
@@ -108,6 +117,20 @@ class FirestoreStore:
                     batch.commit()
                     batch = self._db.batch()
             batch.commit()
+
+    def transactional_update(self, coll: str, doc_id: str, fn):
+        doc_ref = self._db.collection(coll).document(doc_id)
+
+        @self._fs.transactional
+        def _txn(transaction):
+            snap = doc_ref.get(transaction=transaction)
+            current = snap.to_dict() if snap.exists else None
+            updates, result = fn(current)
+            if updates is not None and current is not None:
+                transaction.set(doc_ref, updates, merge=True)
+            return result
+
+        return _txn(self._db.transaction())
 
 
 _store: MemoryStore | FirestoreStore | None = None

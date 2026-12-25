@@ -16,12 +16,22 @@ export default function InsightsPage() {
   const [live, setLive] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
-  const load = () => {
-    api("/api/ts/insights").then(setIns);
-    api("/api/ts/eval/latest").then(setRun);
-    api("/api/system/gemini-calls?n=15").then(setCalls);
+  const load = (signal?: AbortSignal) => {
+    api("/api/ts/insights", { signal })
+      .then((d) => { if (!signal?.aborted) setIns(d); })
+      .catch((e: any) => { if (e?.name !== "AbortError") setErr(e?.message || "Failed to load insights."); });
+    api("/api/ts/eval/latest", { signal })
+      .then((d) => { if (!signal?.aborted) setRun(d); })
+      .catch((e: any) => { if (e?.name !== "AbortError") setErr(e?.message || "Failed to load evaluation."); });
+    api("/api/system/gemini-calls?n=15", { signal })
+      .then((d) => { if (!signal?.aborted) setCalls(d); })
+      .catch((e: any) => { if (e?.name !== "AbortError") setErr(e?.message || "Failed to load Gemini call log."); });
   };
-  useEffect(load, []);
+  useEffect(() => {
+    const ac = new AbortController();
+    load(ac.signal);
+    return () => ac.abort();
+  }, []);
 
   const runEval = async () => {
     setBusy(true); setErr(null);

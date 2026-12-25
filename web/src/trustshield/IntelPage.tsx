@@ -13,23 +13,52 @@ export default function IntelPage() {
   const [shared, setShared] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const load = () => {
-    api("/api/ts/campaigns").then(setCampaigns);
-    api("/api/ts/indicators").then(setIndicators);
+  const load = (signal?: AbortSignal) => {
+    api("/api/ts/campaigns", { signal })
+      .then((c) => { if (!signal?.aborted) setCampaigns(c); })
+      .catch((e: any) => { if (e?.name !== "AbortError") setErr(e?.message || "Failed to load campaigns."); });
+    api("/api/ts/indicators", { signal })
+      .then((i) => { if (!signal?.aborted) setIndicators(i); })
+      .catch((e: any) => { if (e?.name !== "AbortError") setErr(e?.message || "Failed to load indicators."); });
   };
-  useEffect(load, []);
   useEffect(() => {
+    const ac = new AbortController();
+    load(ac.signal);
+    return () => ac.abort();
+  }, []);
+  useEffect(() => {
+    const ac = new AbortController();
     setGraph(null); setSummary(null);
-    api(`/api/ts/graph/campaign/${sel}`).then(setGraph);
-    api(`/api/ts/campaigns/${sel}/summary`).then(setSummary);
+    api(`/api/ts/graph/campaign/${sel}`, { signal: ac.signal })
+      .then((g) => { if (!ac.signal.aborted) setGraph(g); })
+      .catch((e: any) => {
+        if (e?.name !== "AbortError") {
+          setGraph({ nodes: [], edges: [] });
+          setErr(e?.message || "Failed to load campaign graph.");
+        }
+      });
+    api(`/api/ts/campaigns/${sel}/summary`, { signal: ac.signal })
+      .then((s) => { if (!ac.signal.aborted) setSummary(s); })
+      .catch((e: any) => {
+        if (e?.name !== "AbortError") setErr(e?.message || "Failed to load campaign summary.");
+      });
+    return () => ac.abort();
   }, [sel]);
 
   const doShare = async () => {
     setErr(null);
+    if (!share.value.trim()) {
+      setErr("Indicator value cannot be empty.");
+      return;
+    }
+    if (!Number.isFinite(share.confidence) || share.confidence < 0 || share.confidence > 1) {
+      setErr("Confidence must be between 0 and 1.");
+      return;
+    }
     try {
-      setShared(await api("/api/ts/intel/bank-b/share", { json: { ...share, campaign_hint: share.campaign_hint || null } }));
+      setShared(await api("/api/ts/intel/bank-b/share", { json: { ...share, value: share.value.trim(), campaign_hint: share.campaign_hint || null } }));
       load();
-    } catch (e: any) { setErr(e.message); }
+    } catch (e: any) { setErr(e?.message || "Failed to share indicator."); }
   };
 
   return (

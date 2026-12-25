@@ -74,3 +74,25 @@ export function useHealth() {
 export function ErrorLine({ error }: { error: string | null }) {
   return error ? <div className="err">⚠ {error}</div> : null;
 }
+
+export function Skeleton({ height = 16, width = "100%", className = "" }: { height?: number | string; width?: number | string; className?: string }) {
+  return <div className={`skeleton ${className}`} style={{ height, width }} aria-hidden="true" />;
+}
+
+export function ErrorBanner({ error, onRetry }: { error: string | null; onRetry?: () => void }) {
+  if (!error) return null;
+  return (
+    <div className="banner critical" role="alert" style={{ justifyContent: "space-between" }}>
+      <div className="row" style={{ gap: 10 }}>
+        <span aria-hidden="true">⚠</span>
+        <div>
+          <div style={{ fontWeight: 600 }}>Something went wrong</div>
+          <small className="muted" style={{ color: "inherit", opacity: 0.85 }}>{error}</small>
+        </div>
+      </div>
+      {onRetry && (
+        <button className="small" onClick={onRetry}>Retry</button>
+      )}
+    </div>
+  );
+}

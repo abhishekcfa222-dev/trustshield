@@ -30,14 +30,24 @@ export default function PayPage() {
   const [result, setResult] = useState<any>(null);
   const [showModal, setShowModal] = useState(false);
 
-  const load = async () => {
-    const r = await api("/api/ts/customers");
-    setCustomers(r.customers);
-    setSuggested(r.suggested_payees);
+  const load = async (signal?: AbortSignal) => {
+    try {
+      const r = await api("/api/ts/customers", { signal });
+      if (!signal?.aborted) {
+        setCustomers(r.customers);
+        setSuggested(r.suggested_payees);
+      }
+    } catch (e: any) {
+      if (e?.name !== "AbortError") setErr(e?.message || "Failed to load customers.");
+    }
   };
   useEffect(() => {
-    load();
-    api<Sample[]>("/api/ts/samples").then(setSamples);
+    const ac = new AbortController();
+    load(ac.signal);
+    api<Sample[]>("/api/ts/samples", { signal: ac.signal })
+      .then((s) => { if (!ac.signal.aborted) setSamples(s); })
+      .catch((e: any) => { if (e?.name !== "AbortError") setErr(e?.message || "Failed to load samples."); });
+    return () => ac.abort();
   }, []);
   const cust = useMemo(() => customers.find((c) => c.customer_id === cid), [customers, cid]);
   useEffect(() => {
@@ -45,14 +55,26 @@ export default function PayPage() {
   }, [cust]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addPayee = async (p: { display_name: string; account: string; bank_code?: string }) => {
-    const b = await api("/api/ts/beneficiaries", { json: { customer_id: cid, ...p } });
-    await load();
-    setBenId(b.ben_id);
-    setAdding(false);
-    setNewPayee({ display_name: "", account: "" });
+    setErr(null);
+    try {
+      const b = await api("/api/ts/beneficiaries", { json: { customer_id: cid, ...p } });
+      await load();
+      setBenId(b.ben_id);
+      setAdding(false);
+      setNewPayee({ display_name: "", account: "" });
+    } catch (e: any) {
+      setErr(e?.message || "Failed to add payee.");
+    }
   };
 
+  const amountNum = Number(amount);
+  const validAmount = Number.isFinite(amountNum) && amountNum > 0;
+
   const pay = async () => {
+    if (!validAmount) {
+      setErr("Enter an amount greater than 0.");
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
@@ -63,12 +85,12 @@ export default function PayPage() {
       if (pasted.trim()) ids.push((await api("/api/ts/evidence/text", { form: form({ customer_id: cid, text: pasted }) })).evidence_id);
       if (file) ids.push((await api("/api/ts/evidence/upload", { form: form({ customer_id: cid, file }) })).evidence_id);
       const r = await api("/api/ts/assess", {
-        json: { customer_id: cid, ben_id: benId, amount: Number(amount), note, context: { active_call: onCall, new_device: newDevice }, evidence_ids: ids },
+        json: { customer_id: cid, ben_id: benId, amount: amountNum, note, context: { active_call: onCall, new_device: newDevice }, evidence_ids: ids },
       });
       setResult(r);
       setShowModal(true);
     } catch (e: any) {
-      setErr(e.message);
+      setErr(e?.message || "Payment check failed.");
     } finally {
       setBusy(false);
     }
@@ -125,10 +147,18 @@ export default function PayPage() {
             <label style={{ flex: 1 }}>Amount (₹)<input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
             <label style={{ flex: 1.4 }}>Note<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
           </div>
+          <div className="row">
+            <label className="check"><input type="checkbox" checked={onCall} onChange={(e) => setOnCall(e.target.checked)} /> On a phone call now</label>
+            <label className="check"><input type="checkbox" checked={newDevice} onChange={(e) => setNewDevice(e.target.checked)} /> New device</label>
+          </div>
+          <ErrorLine error={err} />
+          <button className="primary" style={{ padding: 12, fontSize: 15 }} disabled={busy || !benId || !validAmount} onClick={pay}>
+            {busy ? <><Spinner /> Checking safety…</> : `Pay ${fmtINR(validAmount ? amountNum : 0)}`}
+          </button>
           <details open>
             <summary><b>Got a message about this payment?</b> <small>(optional, helps us protect you)</small></summary>
             <div className="col" style={{ marginTop: 8 }}>
-              <div className="thumbs">
+              <div className="thumbs" style={{ maxHeight: 190, overflowY: "auto" }}>
                 {samples.map((s) => (
                   <div key={s.id} className={`thumb ${picked.includes(s.id) ? "sel" : ""}`} title={s.title}
                     onClick={() => setPicked(picked.includes(s.id) ? picked.filter((x) => x !== s.id) : [...picked, s.id])}>
@@ -142,21 +172,13 @@ export default function PayPage() {
               <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </div>
           </details>
-          <div className="row">
-            <label className="check"><input type="checkbox" checked={onCall} onChange={(e) => setOnCall(e.target.checked)} /> On a phone call now</label>
-            <label className="check"><input type="checkbox" checked={newDevice} onChange={(e) => setNewDevice(e.target.checked)} /> New device</label>
-          </div>
-          <ErrorLine error={err} />
-          <button className="primary" style={{ padding: 12, fontSize: 15 }} disabled={busy || !benId || !Number(amount)} onClick={pay}>
-            {busy ? <><Spinner /> Checking safety…</> : `Pay ${fmtINR(Number(amount))}`}
-          </button>
         </div>
       </div>
 
       <div className="col" style={{ gap: 16 }}>
         <Card title="Behind the scenes" extra={result && <Link to={`/ts/analyst?assessment=${result.assessment_id}`}>Open in analyst console →</Link>}>
           {!result ? (
-            <div className="empty">
+            <div className="empty" style={{ textAlign: "left", padding: "8px 0", lineHeight: 1.7 }}>
               Make a payment on the left. Suggested demo:<br />
               <b>1.</b> + New payee → <i>RK Traders</i>, ₹85,000, tick "On a phone call", attach <i>KYC block threat</i> → <b>HOLD</b><br />
               <b>2.</b> + New payee → <i>Rohan Mehta</i>, ₹85,000, attach <i>New landlord deposit</i> → <b>PASS</b><br />

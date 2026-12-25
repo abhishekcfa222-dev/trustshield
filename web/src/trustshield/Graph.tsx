@@ -1,5 +1,5 @@
 import cytoscape from "cytoscape";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const TYPE_COLOR: Record<string, string> = {
   payment: "#3b5bdb", account: "#e8890c", phone: "#1c7ed6", url_domain: "#d6336c", upi: "#0ca678",
@@ -8,11 +8,31 @@ const TYPE_COLOR: Record<string, string> = {
 
 export const GRAPH_LEGEND = TYPE_COLOR;
 
+function isDarkTheme(): boolean {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "dark") return true;
+  if (attr === "light") return false;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
 export default function Graph({ data }: { data: { nodes: any[]; edges: any[] } | null }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [dark, setDark] = useState<boolean>(isDarkTheme);
+
   useEffect(() => {
-    if (!ref.current || !data) return;
-    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setDark(isDarkTheme());
+    mq.addEventListener("change", update);
+    const obs = new MutationObserver(update);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => {
+      mq.removeEventListener("change", update);
+      obs.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ref.current || !data || data.nodes.length === 0) return;
     const cy = cytoscape({
       container: ref.current,
       elements: [
@@ -35,7 +55,12 @@ export default function Graph({ data }: { data: { nodes: any[]; edges: any[] } |
       wheelSensitivity: 0.2,
     });
     return () => cy.destroy();
-  }, [data]);
+  }, [data, dark]);
+
+  if (!data || data.nodes.length === 0) {
+    return <div className="empty">No network graph data available.</div>;
+  }
+
   return (
     <div>
       <div ref={ref} className="graph" />
@@ -46,3 +71,4 @@ export default function Graph({ data }: { data: { nodes: any[]; edges: any[] } |
     </div>
   );
 }
+

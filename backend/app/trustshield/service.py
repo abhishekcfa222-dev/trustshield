@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import math
+import threading
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
@@ -15,6 +17,19 @@ from ..core.util import Timer, fmt_inr, now_iso
 from . import content, explain, fusion, intel
 from .features import behaviour_signals
 from .schemas import AssessRequest, CampaignSummary, NewBeneficiary, ShareIndicator
+
+COOL_OFF_SECONDS = 30
+_pay_locks: dict[str, threading.Lock] = {}
+_pay_locks_guard = threading.Lock()
+
+
+def _get_pay_lock(pay_id: str) -> threading.Lock:
+    with _pay_locks_guard:
+        lock = _pay_locks.get(pay_id)
+        if lock is None:
+            lock = threading.Lock()
+            _pay_locks[pay_id] = lock
+        return lock
 
 
 # =========================================================================== beneficiaries & evidence
@@ -180,20 +195,38 @@ def submit_answers(as_id: str, answers: dict[str, str]) -> dict:
 
 def payment_action(pay_id: str, action: str) -> dict:
     s = store()
-    p = s.get("ts_payments", pay_id)
-    if not p:
-        raise HTTPException(404, "payment not found")
-    a = s.get("ts_assessments", p["assessment_id"])
-    if action == "confirm":
-        if a["final_decision"] == "HOLD":
-            raise HTTPException(409, "payment is on hold pending review")
-        status = "completed"
-        s.update("ts_beneficiaries", p["ben_id"], {"prior_payment_count": 1, "last_paid_at": now_iso()})
-    else:
-        status = "cancelled"
-    s.update("ts_payments", pay_id, {"status": status})
-    s.update("ts_assessments", p["assessment_id"], {"payment_status": status})
-    return {"payment_id": pay_id, "status": status}
+
+    def _apply(p: dict | None):
+        if not p:
+            raise HTTPException(404, "payment not found")
+        a = s.get("ts_assessments", p["assessment_id"])
+        if p["status"] == "completed" and action == "confirm":
+            return None, ({"payment_id": pay_id, "status": "completed", "idempotent": True}, None, None)
+        if p["status"] == "cancelled" and action == "cancel":
+            return None, ({"payment_id": pay_id, "status": "cancelled", "idempotent": True}, None, None)
+        if p["status"] in ("completed", "cancelled", "released", "confirmed_scam"):
+            raise HTTPException(409, f"payment already in terminal state: {p['status']}")
+        if action == "confirm":
+            if a["final_decision"] == "HOLD":
+                raise HTTPException(409, "payment is on hold pending review")
+            if a["final_decision"] == "WARN":
+                created = datetime.fromisoformat(a["created_at"])
+                elapsed = (datetime.now(timezone.utc) - created).total_seconds()
+                if elapsed < COOL_OFF_SECONDS:
+                    remaining = max(1, math.ceil(COOL_OFF_SECONDS - elapsed))
+                    raise HTTPException(409, f"cool-off active: wait {remaining}s before confirming")
+            status = "completed"
+        else:
+            status = "cancelled"
+        return {"status": status}, ({"payment_id": pay_id, "status": status}, p, status)
+
+    with _get_pay_lock(pay_id):
+        result, p_doc, new_status = s.transactional_update("ts_payments", pay_id, _apply)
+    if p_doc is not None and new_status is not None:
+        if new_status == "completed":
+            s.update("ts_beneficiaries", p_doc["ben_id"], {"prior_payment_count": 1, "last_paid_at": now_iso()})
+        s.update("ts_assessments", p_doc["assessment_id"], {"payment_status": new_status})
+    return result
 
 
 # =========================================================================== analyst

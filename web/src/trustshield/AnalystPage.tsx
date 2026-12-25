@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, fmtINR } from "../shared/api";
-import { Badge, Card, Gauge, Md, Spinner } from "../shared/ui";
+import { Badge, Card, ErrorBanner, ErrorLine, Gauge, Md, Spinner } from "../shared/ui";
 import Graph from "./Graph";
 import SignalBars from "./SignalBars";
 
@@ -30,21 +30,53 @@ function Detail({ id }: { id: string }) {
   const [graph, setGraph] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
   const [resolved, setResolved] = useState<any>(null);
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
   useEffect(() => {
-    setD(null); setGraph(null); setSummary(null); setResolved(null);
-    api(`/api/ts/assessments/${id}/detail`).then((x) => {
-      setD(x);
-      if (x.assessment.matched_campaigns[0]) api(`/api/ts/campaigns/${x.assessment.matched_campaigns[0]}/summary`).then(setSummary);
-    });
-    api(`/api/ts/graph/assessment/${id}`).then(setGraph);
+    const ac = new AbortController();
+    setD(null); setGraph(null); setSummary(null); setResolved(null); setNotes(""); setErr(null);
+    api(`/api/ts/assessments/${id}/detail`, { signal: ac.signal })
+      .then((x) => {
+        if (ac.signal.aborted) return;
+        setD(x);
+        if (x.assessment.matched_campaigns[0]) {
+          api(`/api/ts/campaigns/${x.assessment.matched_campaigns[0]}/summary`, { signal: ac.signal })
+            .then((s) => { if (!ac.signal.aborted) setSummary(s); })
+            .catch(() => {});
+        }
+      })
+      .catch((e: any) => {
+        if (e?.name !== "AbortError") setErr(e?.message || "Failed to load assessment detail.");
+      });
+    api(`/api/ts/graph/assessment/${id}`, { signal: ac.signal })
+      .then((g) => { if (!ac.signal.aborted) setGraph(g); })
+      .catch((e: any) => {
+        if (e?.name !== "AbortError") setGraph({ nodes: [], edges: [], campaigns: [] });
+      });
+    return () => ac.abort();
   }, [id]);
+
+  if (err && !d) return <Card><ErrorLine error={err} /></Card>;
   if (!d) return <Card><Spinner /></Card>;
   const a = d.assessment;
-  const resolve = async (verdict: string) => setResolved(await api(`/api/ts/cases/${d.case.case_id}/resolve`, { json: { verdict, notes: "" } }));
+  const resolve = async (verdict: string) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      setResolved(await api(`/api/ts/cases/${d.case.case_id}/resolve`, { json: { verdict, notes: notes.trim() } }));
+    } catch (e: any) {
+      setErr(e?.message || "Failed to resolve case.");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="col" style={{ gap: 16 }}>
       <Card title={<>{a.customer_name} → {a.beneficiary.display_name} <Badge tone={a.final_decision}>{a.final_decision}</Badge></>}
         extra={<small className="mono">{a.assessment_id}</small>}>
+        <ErrorLine error={err} />
         <div className="grid g4" style={{ marginBottom: 12 }}>
           <div className="stat"><span className="v">{a.amount_fmt}</span><span className="l">amount · note "{a.note}"</span></div>
           <div className="stat"><span className="v">{(a.risk * 100).toFixed(1)}%</span><span className="l">fused risk {a.hard_rule ? `· hard rule ${a.hard_rule}` : ""}</span></div>
@@ -81,16 +113,26 @@ function Detail({ id }: { id: string }) {
           </div>
         )}
         {d.case && (
-          <div className="row" style={{ marginTop: 14 }}>
-            <Badge tone={d.case.status === "open" ? "warning" : d.case.status === "released" ? "ok" : "bad"}>case {d.case.status}</Badge>
+          <div className="col" style={{ marginTop: 14, gap: 8 }}>
+            <div className="row">
+              <Badge tone={d.case.status === "open" ? "warning" : d.case.status === "released" ? "ok" : "bad"}>case {d.case.status}</Badge>
+              {a.safety_flags?.length > 0 && <Badge tone="bad">escalated by safety answers</Badge>}
+            </div>
             {d.case.status === "open" && !resolved && (
-              <>
-                <button className="danger" onClick={() => resolve("confirmed_scam")}>Confirm scam (learn indicators)</button>
-                <button onClick={() => resolve("released")}>Release payment</button>
-              </>
+              <div className="col" style={{ gap: 8 }}>
+                <textarea
+                  placeholder="Analyst notes (optional) — recorded with verdict"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows={2}
+                />
+                <div className="row">
+                  <button className="danger" disabled={busy} onClick={() => resolve("confirmed_scam")}>Confirm scam (learn indicators)</button>
+                  <button disabled={busy} onClick={() => resolve("released")}>Release payment</button>
+                </div>
+              </div>
             )}
             {resolved && <small>Resolved as <b>{resolved.status}</b>. New indicators learned: {resolved.learned_indicators.length ? resolved.learned_indicators.join(", ") : "none (already known)"}</small>}
-            {a.safety_flags?.length > 0 && <Badge tone="bad">escalated by safety answers</Badge>}
           </div>
         )}
       </Card>
@@ -121,7 +163,7 @@ function Detail({ id }: { id: string }) {
         </Card>
       </div>
       <div className="grid g2">
-        <Card title="Scam network" extra={graph && <small>{graph.nodes.length} nodes · {graph.campaigns.join(", ") || "no campaign link"}</small>}>
+        <Card title="Scam network" extra={graph && <small>{graph.nodes.length} nodes · {(graph.campaigns ?? []).join(", ") || "no campaign link"}</small>}>
           {graph ? <Graph data={graph} /> : <Spinner />}
         </Card>
         <Card title="Campaign summary" extra={summary && <small>{summary.generated_by}</small>}>
@@ -149,23 +191,49 @@ export default function AnalystPage() {
   const [cases, setCases] = useState<any[]>([]);
   const [recent, setRecent] = useState<any[]>([]);
   const [sel, setSel] = useState<string | null>(sp.get("assessment"));
+  const [err, setErr] = useState<string | null>(null);
+
   useEffect(() => {
-    api("/api/ts/cases").then((cs) => {
-      setCases(cs);
-      if (caseId) setSel(cs.find((c: any) => c.case_id === caseId)?.assessment_id ?? null);
-      else if (!sp.get("assessment") && cs[0]) setSel(cs[0].assessment_id);
-    });
-    api("/api/ts/assessments?limit=30").then(setRecent);
+    const ac = new AbortController();
+    setErr(null);
+    api("/api/ts/cases", { signal: ac.signal })
+      .then((cs) => {
+        if (ac.signal.aborted) return;
+        setCases(cs);
+        if (caseId) {
+          const match = cs.find((c: any) => c.case_id === caseId);
+          setSel(match?.assessment_id ?? null);
+        } else if (!sp.get("assessment") && cs[0]) {
+          setSel(cs[0].assessment_id);
+        }
+      })
+      .catch((e: any) => {
+        if (e?.name !== "AbortError") setErr(e?.message || "Failed to load cases.");
+      });
+    api("/api/ts/assessments?limit=30", { signal: ac.signal })
+      .then((r) => { if (!ac.signal.aborted) setRecent(r); })
+      .catch((e: any) => {
+        if (e?.name !== "AbortError") setErr(e?.message || "Failed to load assessments.");
+      });
+    return () => ac.abort();
   }, [caseId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="page split-l">
       <div className="col" style={{ gap: 16 }}>
+        <ErrorBanner error={err} />
         <Card title="Case queue" extra={<Badge tone="warning">{cases.filter((c) => c.status === "open").length} open</Badge>}>
           {cases.length === 0 && <div className="empty">No HOLD cases yet. Make a scam payment in the Pay screen.</div>}
           <table><tbody>
             {cases.map((c) => (
-              <tr key={c.case_id} className={`click ${sel === c.assessment_id ? "sel" : ""}`} onClick={() => { setSel(c.assessment_id); nav("/ts/analyst"); }}>
+              <tr
+                key={c.case_id}
+                className={`click ${sel === c.assessment_id ? "sel" : ""}`}
+                onClick={() => {
+                  setSel(c.assessment_id);
+                  nav(`/ts/analyst/${encodeURIComponent(c.case_id)}`);
+                }}
+              >
                 <td><b>{c.customer_name}</b><br /><small>{(c.scam_type ?? "no evidence").replace(/_/g, " ")} · {c.reason}</small></td>
                 <td className="num">{fmtINR(c.amount)}<br /><Badge tone={c.status === "open" ? "warning" : c.status === "released" ? "ok" : "bad"}>{c.status}</Badge></td>
               </tr>
@@ -175,7 +243,14 @@ export default function AnalystPage() {
         <Card title="All recent assessments">
           <table><tbody>
             {recent.map((a) => (
-              <tr key={a.assessment_id} className={`click ${sel === a.assessment_id ? "sel" : ""}`} onClick={() => setSel(a.assessment_id)}>
+              <tr
+                key={a.assessment_id}
+                className={`click ${sel === a.assessment_id ? "sel" : ""}`}
+                onClick={() => {
+                  setSel(a.assessment_id);
+                  nav(`/ts/analyst?assessment=${encodeURIComponent(a.assessment_id)}`);
+                }}
+              >
                 <td>{a.customer_name}<br /><small>{a.beneficiary.display_name}</small></td>
                 <td className="num">{a.amount_fmt}<br /><Badge tone={a.final_decision}>{a.final_decision}</Badge></td>
               </tr>
@@ -187,3 +262,4 @@ export default function AnalystPage() {
     </div>
   );
 }
+

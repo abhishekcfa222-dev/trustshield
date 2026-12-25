@@ -6,12 +6,13 @@ export class ApiError extends Error {
   }
 }
 
-type Opts = { method?: string; json?: unknown; form?: FormData };
+type Opts = { method?: string; json?: unknown; form?: FormData; signal?: AbortSignal };
 
 export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
-  const headers: Record<string, string> = { "X-Demo-Role": "demo" };
+  const headers: Record<string, string> = {};
   const token = await getIdToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  else headers["X-Demo-Role"] = "demo";
   let body: BodyInit | undefined;
   if (opts.json !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -19,7 +20,12 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   } else if (opts.form) {
     body = opts.form;
   }
-  const res = await fetch(path, { method: opts.method ?? (body ? "POST" : "GET"), headers, body });
+  const res = await fetch(path, {
+    method: opts.method ?? (body ? "POST" : "GET"),
+    headers,
+    body,
+    signal: opts.signal,
+  });
   if (!res.ok) {
     let msg = res.statusText;
     try {
@@ -42,10 +48,7 @@ export function form(fields: Record<string, string | Blob>): FormData {
 export function fmtINR(x: number | null | undefined, signed = false): string {
   if (x === null || x === undefined || Number.isNaN(x)) return "–";
   const a = Math.abs(x);
-  let s: string;
-  if (a >= 1e7) s = `₹${(a / 1e7).toFixed(2)} Cr`;
-  else if (a >= 1e5) s = `₹${(a / 1e5).toFixed(1)}L`;
-  else s = `₹${Math.round(a).toLocaleString("en-IN")}`;
+  const s = `₹${Math.round(a).toLocaleString("en-IN")}`;
   if (x < 0) return "-" + s;
   return signed ? "+" + s : s;
 }
