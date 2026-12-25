@@ -8,6 +8,8 @@ export class ApiError extends Error {
 
 type Opts = { method?: string; json?: unknown; form?: FormData; signal?: AbortSignal };
 
+const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
+
 export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const token = await getIdToken();
@@ -20,7 +22,8 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   } else if (opts.form) {
     body = opts.form;
   }
-  const res = await fetch(path, {
+  const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
+  const res = await fetch(url, {
     method: opts.method ?? (body ? "POST" : "GET"),
     headers,
     body,
