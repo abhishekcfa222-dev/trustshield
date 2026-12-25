@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, fmtINR, form } from "../shared/api";
+import { api, apiUrl, fmtINR, form } from "../shared/api";
 import { Badge, Card, ErrorLine, Gauge, Spinner } from "../shared/ui";
 import DecisionModal from "./DecisionModal";
 import SignalBars from "./SignalBars";
@@ -162,7 +162,7 @@ export default function PayPage() {
                 {samples.map((s) => (
                   <div key={s.id} className={`thumb ${picked.includes(s.id) ? "sel" : ""}`} title={s.title}
                     onClick={() => setPicked(picked.includes(s.id) ? picked.filter((x) => x !== s.id) : [...picked, s.id])}>
-                    <img src={s.image_url} alt={s.title} loading="lazy" />
+                    <img src={apiUrl(s.image_url)} alt={s.title} loading="lazy" />
                     <span className="lab"><Badge tone={s.label === "scam" ? "bad" : "ok"}>{s.label}</Badge></span>
                     <div className="cap">{s.title}</div>
                   </div>

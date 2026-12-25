@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, fmtINR } from "../shared/api";
+import { api, apiUrl, fmtINR } from "../shared/api";
 import { Badge, Card, ErrorBanner, ErrorLine, Gauge, Md, Spinner } from "../shared/ui";
 import Graph from "./Graph";
 import SignalBars from "./SignalBars";
@@ -139,7 +139,7 @@ function Detail({ id }: { id: string }) {
       <div className="grid g2">
         <Card title="Evidence">
           {d.evidence.length === 0 && <div className="empty">No evidence attached. Behaviour + intel only.</div>}
-          {d.evidence.filter((e: any) => e.url).map((e: any) => <img key={e.evidence_id} className="evidence-img" src={e.url} alt="evidence" />)}
+          {d.evidence.filter((e: any) => e.url).map((e: any) => <img key={e.evidence_id} className="evidence-img" src={apiUrl(e.url)} alt="evidence" />)}
           {a.analysis && (
             <div className="col" style={{ marginTop: 10 }}>
               <div className="row"><b>{a.analysis.scam_type.replace(/_/g, " ")}</b>

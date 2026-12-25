@@ -10,6 +10,10 @@ type Opts = { method?: string; json?: unknown; form?: FormData; signal?: AbortSi
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
 
+export function apiUrl(path: string): string {
+  return path.startsWith("http") ? path : `${API_BASE}${path}`;
+}
+
 export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const token = await getIdToken();
@@ -22,8 +26,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   } else if (opts.form) {
     body = opts.form;
   }
-  const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(path), {
     method: opts.method ?? (body ? "POST" : "GET"),
     headers,
     body,
