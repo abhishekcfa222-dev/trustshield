@@ -38,7 +38,7 @@ async def current_user(authorization: str | None = Header(default=None),
 
 def require_role(*allowed: str):
     async def _dep(user: dict = Depends(current_user)) -> dict:
-        if settings.auth_mode == "none" and not settings.is_production:
+        if settings.auth_mode == "none" and (not settings.is_production or settings.demo_public):
             if user.get("role") == "demo" or user.get("role") in allowed:
                 return user
         if user.get("role") not in allowed:
@@ -49,7 +49,7 @@ def require_role(*allowed: str):
 
 
 def assert_customer_access(user: dict, customer_id: str) -> None:
-    if settings.auth_mode == "none" and not settings.is_production:
+    if settings.auth_mode == "none" and (not settings.is_production or settings.demo_public):
         return
     if user.get("role") in {"analyst", "admin"} or user.get("uid") == customer_id:
         return

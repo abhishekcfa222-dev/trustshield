@@ -23,7 +23,7 @@ MAX_UPLOAD = 8 * 1024 * 1024
 def customers(user=Depends(current_user)):
     s = store()
     items = s.list("ts_customers")
-    if not (settings.auth_mode == "none" and not settings.is_production) and user.get("role") not in {"analyst", "admin"}:
+    if not (settings.auth_mode == "none" and (not settings.is_production or settings.demo_public)) and user.get("role") not in {"analyst", "admin"}:
         items = [c for c in items if c["customer_id"] == user.get("uid")]
     out = []
     for c in items:
@@ -132,7 +132,7 @@ def assessment_detail(as_id: str, user=Depends(current_user)):
 @router.get("/assessments")
 def list_assessments(limit: int = 30, user=Depends(current_user)):
     items = store().list("ts_assessments", order_by="created_at", desc=True, limit=limit)
-    if not (settings.auth_mode == "none" and not settings.is_production) and user.get("role") not in {"analyst", "admin"}:
+    if not (settings.auth_mode == "none" and (not settings.is_production or settings.demo_public)) and user.get("role") not in {"analyst", "admin"}:
         items = [a for a in items if a["customer_id"] == user.get("uid")]
     return items
 
