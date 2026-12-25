@@ -54,8 +54,11 @@ def mask(kind: str, value: str) -> str:
 
 _PATTERNS = [
     (re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.]+\b"), "[EMAIL]"),
+    (re.compile(r"\b[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}\b"), "[UPI]"),
     (re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "[PAN]"),
+    (re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b"), "[IFSC]"),
     (re.compile(r"\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}\b"), "[CARD]"),
+    (re.compile(r"\b\d{4}[\s-]\d{4}[\s-]\d{4}\b"), "[AADHAAR]"),
     (re.compile(r"\b\d{9,18}\b"), "[ACCOUNT]"),
     (re.compile(r"(?<!\w)(?:\+?91[ -]?)?[6-9]\d{4}[ -]?\d{5}\b"), "[PHONE]"),
     (re.compile(r"\b\d{4,8}\b(?=\D{0,20}\b(?:otp|OTP|code)\b)"), "[OTP]"),
@@ -69,6 +72,9 @@ def redact(text: str) -> str:
         try:
             return _dlp_redact(text)
         except Exception as e:  # noqa: BLE001
+            if settings.is_production:
+                log.error("DLP redaction failed in production: %s", e)
+                raise RuntimeError("DLP redaction failed") from e
             log.warning("DLP failed, using regex redaction: %s", e)
     out = text
     for pat, repl in _PATTERNS:

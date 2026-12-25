@@ -272,6 +272,7 @@ def test_b4_beneficiary_ignores_client_verified_name_in_production(client, monke
     monkeypatch.setattr(settings, "app_env", "production")
     r_ben = client.post(
         "/api/ts/beneficiaries",
+        headers={"X-Demo-Role": "analyst"},
         json={
             "customer_id": "c_priya",
             "display_name": "Acme Official",
@@ -285,6 +286,7 @@ def test_b4_beneficiary_ignores_client_verified_name_in_production(client, monke
 
     r_assess = client.post(
         "/api/ts/assess",
+        headers={"X-Demo-Role": "analyst"},
         json={
             "customer_id": "c_priya",
             "ben_id": ben["ben_id"],

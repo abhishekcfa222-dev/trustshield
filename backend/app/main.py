@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
+from .core.auth import require_role
 from .core.events import bus
 from .core.gemini import call_log
 
@@ -25,7 +27,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="TrustShield - Pre-payment Scam Protection", version="0.1.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_credentials=True,
+cors_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 
 from .trustshield.router import router as ts_router  # noqa: E402
@@ -39,12 +42,12 @@ def health():
 
 
 @app.get("/api/system/gemini-calls")
-def gemini_calls(n: int = 30):
+def gemini_calls(n: int = 30, user=Depends(require_role("analyst", "admin"))):
     return call_log.recent(n)
 
 
 @app.get("/api/system/events")
-def events(n: int = 40, prefix: str | None = None):
+def events(n: int = 40, prefix: str | None = None, user=Depends(require_role("analyst", "admin"))):
     return bus().recent(n, prefix)
 
 

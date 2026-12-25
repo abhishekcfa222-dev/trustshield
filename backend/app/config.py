@@ -73,8 +73,8 @@ class Settings:
     def validate_production(self) -> None:
         if not self.is_production:
             return
-        if self.auth_mode == "none":
-            raise RuntimeError("AUTH_MODE='none' is not allowed in production")
+        if self.auth_mode != "firebase":
+            raise RuntimeError(f"AUTH_MODE='{self.auth_mode}' is not allowed in production; must be 'firebase'")
         if not self.hmac_salt or self.hmac_salt == "demo-consortium-salt-change-me":
             raise RuntimeError("INDICATOR_HMAC_SALT must be set to a non-default secret in production")
 
