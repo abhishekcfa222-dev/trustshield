@@ -28,7 +28,12 @@ def add_beneficiary(req: NewBeneficiary) -> dict:
         "ben_id": ben_id, "customer_id": req.customer_id, "display_name": req.display_name,
         "account_masked": mask(kind, req.account), "account_hash": indicator_hash(kind, req.account),
         "bank_code": req.bank_code, "type": "upi" if kind == "upi" else req.type, "added_at": now_iso(),
-        "prior_payment_count": 0, "last_paid_at": None, "verified_name": req.display_name,
+        "prior_payment_count": 0, "last_paid_at": None,
+        "verified_name": (
+            req.verified_name
+            if (not settings.is_production and req.verified_name is not None)
+            else req.display_name
+        ),
     }
     s.set("ts_beneficiaries", ben_id, doc)
     return doc
@@ -61,7 +66,7 @@ def assess(req: AssessRequest) -> dict:
 
     hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     recent = [p for p in s.list("ts_payments", where={"customer_id": req.customer_id})
-              if p["created_at"] >= hour_ago and p["status"] in ("completed", "pass")]
+              if p["created_at"] >= hour_ago and p["status"] in ("completed", "pass", "warned", "held")]
     b_sig = behaviour_signals(req.amount, ben, profile, req.context, recent_outgoing_1h=len(recent))
     c_sig = content.content_signals(analysis)
     i_sig, matches, hashes = intel.lookup(analysis, ben)

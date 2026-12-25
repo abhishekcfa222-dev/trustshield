@@ -94,6 +94,7 @@ class NewBeneficiary(BaseModel):
     account: str
     bank_code: str = "PAYB"
     type: Literal["bank_account", "upi", "wallet"] = "bank_account"
+    verified_name: str | None = None
 
 
 class SafetyAnswers(BaseModel):

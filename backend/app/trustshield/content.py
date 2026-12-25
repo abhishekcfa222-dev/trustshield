@@ -99,8 +99,16 @@ def _norm(s: str) -> str:
 def _post_validate(a: ScamAnalysis) -> ScamAnalysis:
     a.confidence = max(0.0, min(1.0, a.confidence))
     a.legitimate_context_confidence = max(0.0, min(1.0, a.legitimate_context_confidence))
+    tr = _norm(a.transcript)
+    kept: list[Tactic] = []
     for t in a.tactics:
         t.severity = max(0.0, min(1.0, t.severity))
+        q = _norm(t.evidence_quote)
+        if tr and (not q or q not in tr):
+            log.debug("Dropping ungrounded tactic %s quote=%r", t.name, t.evidence_quote)
+            continue
+        kept.append(t)
+    a.tactics = kept
     return a
 
 
@@ -125,13 +133,17 @@ TACTIC_TEXT = {
 }
 
 
+HARD_RULE_TACTICS = {"safe_account_transfer", "remote_access_request"}
+
+
 def content_signals(a: ScamAnalysis | None) -> list[Signal]:
     if a is None:
         return []
     lf = LINK_FACTOR.get(a.payment_link, 0.5)
     out: list[Signal] = []
-    scale = a.confidence * lf * (1.0 if a.is_scam_likely else 0.3)
     for t in a.tactics:
+        t_lf = max(lf, 0.8) if (t.name in HARD_RULE_TACTICS and a.is_scam_likely and a.payment_link == "unknown") else lf
+        scale = a.confidence * t_lf * (1.0 if a.is_scam_likely else 0.3)
         s = t.severity * scale
         if s < 0.05:
             continue

@@ -21,3 +21,7 @@ Baseline commit: `67f6a0265bb5c9e3199265bcde2019ddccead737`
 - `AnalystPage.tsx:33-43`, `IntelPage.tsx:17-25`, `InsightsPage.tsx:20-22`: Hardcoded `notes: ""`; no `.catch()` or `AbortController`.
 
 *(Additional Medium/Low findings documented in Phase 0 report.)*
+
+## 2026-12-25 — Phase 2 Track A Closeout & Track B Audits
+- **Track A (`fix/phase2-security`, commit `bae2b13`):** PASS. All 3 minor auditor notes resolved (`payment_note` wrapped/escaped, `Image.DecompressionBombError` → 415, backslash rejected in `_is_safe_url`).
+- **Track B (`fix/phase2-fraud-policy`, uncommitted):** PASS. Verified B1–B4 correctness and confirmed zero changes to fusion weights, thresholds, or signal severities.
