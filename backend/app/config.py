@@ -56,8 +56,27 @@ class Settings:
         self.dlp_enabled = _flag("DLP_ENABLED", False)
         self.webrisk_enabled = _flag("WEBRISK_ENABLED", False)
 
+        # Environment: development | staging | production
+        self.app_env = (_env("APP_ENV") or _env("ENVIRONMENT") or "development").lower()
+
         # Static frontend (built web/dist) served by the API container
         self.static_dir = Path(_env("STATIC_DIR", str(Path(__file__).resolve().parents[2] / "web" / "dist")))
+
+    @property
+    def is_production(self) -> bool:
+        return (
+            self.app_env in {"production", "prod", "staging"}
+            or bool(_env("K_SERVICE"))
+            or bool(self.project)
+        )
+
+    def validate_production(self) -> None:
+        if not self.is_production:
+            return
+        if self.auth_mode == "none":
+            raise RuntimeError("AUTH_MODE='none' is not allowed in production")
+        if not self.hmac_salt or self.hmac_salt == "demo-consortium-salt-change-me":
+            raise RuntimeError("INDICATOR_HMAC_SALT must be set to a non-default secret in production")
 
     def public(self) -> dict:
         return {

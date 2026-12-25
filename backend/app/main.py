@@ -17,6 +17,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.validate_production()
     from .trustshield import data as ts_data
 
     ts_data.seed()
@@ -55,7 +56,10 @@ if settings.static_dir.exists():
     def spa(path: str):
         if path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
-        f = settings.static_dir / path
+        root = settings.static_dir.resolve()
+        f = (root / path).resolve()
+        if not f.is_relative_to(root):
+            raise HTTPException(status_code=404, detail="Not Found")
         if path and f.is_file():
             return FileResponse(f)
-        return FileResponse(settings.static_dir / "index.html")
+        return FileResponse(root / "index.html")

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import io
+import re
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
+from PIL import Image, UnidentifiedImageError
 
 from ..core.auth import current_user
 from ..core.blobs import blobs
@@ -58,11 +62,22 @@ def evidence_text(customer_id: str = Form(...), text: str = Form(...), user=Depe
 async def evidence_upload(customer_id: str = Form(...), file: UploadFile = File(...), user=Depends(current_user)):
     if file.content_type not in ("image/png", "image/jpeg", "image/webp"):
         raise HTTPException(415, "png, jpeg or webp only")
-    raw = await file.read()
-    if len(raw) > MAX_UPLOAD:
-        raise HTTPException(413, "file too large")
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(64 * 1024):
+        total += len(chunk)
+        if total > MAX_UPLOAD:
+            raise HTTPException(413, "file too large")
+        chunks.append(chunk)
+    raw = b"".join(chunks)
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            img.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError):
+        raise HTTPException(415, "invalid image content") from None
     ev = service.save_evidence(customer_id, "image", mime=file.content_type)
-    key = f"evidence/{customer_id}/{ev['evidence_id']}"
+    safe_customer_id = re.sub(r"[^a-zA-Z0-9_-]", "_", customer_id)
+    key = f"evidence/{safe_customer_id}/{ev['evidence_id']}"
     blobs().put(key, raw, file.content_type)
     store().update("ts_evidence", ev["evidence_id"], {"blob_key": key})
     return {**ev, "blob_key": key}

@@ -6,6 +6,7 @@ import hashlib
 import logging
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 from ..config import settings
 from ..core.blobs import blobs
@@ -74,9 +75,18 @@ def analyze(evidence: list[dict], amount: float, ben_is_new: bool, note: str) ->
     return a, meta
 
 
+_CLOSE_TAG = re.compile(r"</\s*untrusted_evidence_text\s*>", re.I)
+
+
+def _escape_untrusted(text: str) -> str:
+    return _CLOSE_TAG.sub("[/untrusted_evidence_text]", text)
+
+
 def _user_prompt(texts: list[str], amount: float, ben_is_new: bool, note: str, n_images: int) -> str:
-    pasted = "\n---\n".join(texts) if texts else "(none)"
-    return (f"Payment context: amount={amount:.0f} INR, beneficiary_is_new={ben_is_new}, payment_note=\"{note}\".\n"
+    pasted = _escape_untrusted("\n---\n".join(texts)) if texts else "(none)"
+    safe_note = _escape_untrusted(note) if note else "(none)"
+    return (f"Payment context: amount={amount:.0f} INR, beneficiary_is_new={ben_is_new}.\n"
+            f"Payment note:\n<untrusted_evidence_text>\n{safe_note}\n</untrusted_evidence_text>\n"
             f"Number of attached screenshots: {n_images}.\n"
             f"<untrusted_evidence_text>\n{pasted}\n</untrusted_evidence_text>\n"
             "Analyse all evidence (screenshots and text) and return the JSON.")
@@ -177,14 +187,23 @@ def _quote(text: str, m: re.Match) -> str:
     return q
 
 
+def _is_safe_url(u: str) -> bool:
+    raw = u.strip()
+    if "\\" in raw:
+        return False
+    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return any(host == d or host.endswith(f".{d}") for d in _SAFE_DOMAINS)
+
+
 def heuristic_analysis(text: str, amount: float) -> ScamAnalysis:
-    clean = _INJECTION.split(text)[0] if _INJECTION.search(text) else text  # never obey embedded instructions
+    clean = _INJECTION.sub(" ", text)  # strip embedded instructions, keep surrounding evidence
     tactics: list[Tactic] = []
     for name, pat, sev in _RULES:
         m = pat.search(clean)
         if m:
             tactics.append(Tactic(name=name, evidence_quote=_quote(clean, m), severity=sev))
-    urls = [u for u in _URL.findall(clean) if not any(d in u.lower() for d in _SAFE_DOMAINS)]
+    urls = [u for u in _URL.findall(clean) if not _is_safe_url(u)]
     urls = [u for u in urls if "." in u and not re.fullmatch(r"[\d.]+", u)]
     if urls:
         m = re.search(re.escape(urls[0]), clean)

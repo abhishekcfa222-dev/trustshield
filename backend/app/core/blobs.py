@@ -13,16 +13,23 @@ class LocalBlobs:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _p(self, key: str) -> Path:
-        return self.root / key.replace("/", "__")
+        if not key or key.startswith("/") or ".." in Path(key).parts or ".." in key.split("/"):
+            raise ValueError(f"invalid blob key: {key!r}")
+        p = (self.root / key.replace("/", "__")).resolve()
+        if not p.is_relative_to(self.root.resolve()):
+            raise ValueError(f"blob key escapes root: {key!r}")
+        return p
 
     def put(self, key: str, data: bytes, mime: str) -> str:
-        self._p(key).write_bytes(data)
-        self._p(key).with_suffix(".meta").write_text(json.dumps({"mime": mime}))
+        p = self._p(key)
+        p.write_bytes(data)
+        Path(str(p) + ".meta").write_text(json.dumps({"mime": mime}))
         return f"local://{key}"
 
     def get(self, key: str) -> tuple[bytes, str]:
-        mime = json.loads(self._p(key).with_suffix(".meta").read_text())["mime"]
-        return self._p(key).read_bytes(), mime
+        p = self._p(key)
+        mime = json.loads(Path(str(p) + ".meta").read_text())["mime"]
+        return p.read_bytes(), mime
 
 
 class GcsBlobs:
